@@ -1,4 +1,4 @@
-const CACHE = "ficha-v12";
+const CACHE = "ficha-v13";
 const ARQUIVOS = ["./","./index.html","./manifest.webmanifest",
   "./icone-192.png","./icone-512.png","./icone-512-mask.png","./icone-180.png"];
 

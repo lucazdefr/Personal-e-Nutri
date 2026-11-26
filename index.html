@@ -307,10 +307,10 @@ h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em;flex:1}
   border-radius:50%;width:28px;height:28px;color:var(--fraco);font-size:13px;line-height:1}
 .refei .xis:active{border-color:var(--vermelho);color:var(--vermelho)}
 .refei .toque{font-size:11px;color:#3C3C44;margin-top:6px}
-.toast{position:fixed;left:16px;right:16px;bottom:22px;background:#1C1C21;border:1px solid var(--linha2);
+.toast{position:fixed;left:16px;right:16px;bottom:var(--tb,22px);background:#1C1C21;border:1px solid var(--linha2);
   border-radius:11px;padding:13px 15px;display:flex;align-items:center;gap:14px;z-index:60;
-  transform:translateY(140%);transition:transform .25s cubic-bezier(.32,.72,0,1);
-  box-shadow:0 8px 28px rgba(0,0,0,.5)}
+  transform:translateY(calc(100% + var(--tb,22px) + 24px));transition:transform .25s cubic-bezier(.32,.72,0,1);
+  box-shadow:0 8px 28px rgba(0,0,0,.5);touch-action:pan-y}
 .toast.on{transform:none}
 .toast span{flex:1;font-size:13.5px}
 .toast button{background:none;border:1px solid #4A3A18;border-radius:7px;color:var(--brasa);
@@ -926,6 +926,12 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
 .prox-treino .useta{flex:none;color:var(--brasa);font-size:20px}
 /* peso e repetições em campos separados */
 .cx-oculto{display:none!important}
+.toast .toast-x{border-color:var(--linha2);color:var(--fraco);width:32px;height:32px;padding:0;font-size:12px;font-weight:400;margin-left:-6px}
+.d:empty{display:none}
+.kr-copia{flex:none;width:34px;height:34px;border-radius:9px;border:1px dashed var(--linha2);background:none;
+  color:var(--aco);font-size:15px;line-height:1;padding:0}
+.kr-copia:active{border-color:var(--brasa);color:var(--brasa)}
+.serie-uni .cab-s .kr-copia{width:30px;height:26px;font-size:13px;margin-left:auto}
 .kr{flex:1;min-width:0;display:flex;align-items:center;gap:5px}
 .kr input{width:0;flex:1 1 0;min-width:0;background:none;border:0;border-bottom:1px solid var(--linha2);
   color:var(--texto);font-size:17px;font-weight:500;padding:7px 1px;outline:none;text-align:center;
@@ -1215,7 +1221,7 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
 
 
 <div class="selo-off" id="seloOff">sem conexão — o app continua funcionando</div>
-<div class="toast" id="toast"><span id="toastTxt"></span><button id="toastAcao">Desfazer</button></div>
+<div class="toast" id="toast"><span id="toastTxt"></span><button id="toastAcao">Desfazer</button><button class="toast-x" id="toastFecha" aria-label="Fechar aviso">✕</button></div>
 <div class="folha" id="folhaProd">
   <div class="puxador"></div>
   <h2>Cadastrar pelo rótulo</h2>
@@ -1775,7 +1781,7 @@ function confirmar(i,s){
   if(!p.ok){ av.textContent=p.erro||"Preencha a série."; return; }
   av.textContent=""; cx.value=txt; cx.disabled=true;
   est[i].series[s]=txt; li.classList.add("ok"); delta(i,s); soma();
-  if(!timers[i] && s<2) play(i);           // descanso começa sozinho
+  reiniciaDescanso(i);                     // descanso começa sozinho
   const prox=$("c"+i+"_"+(s+1))||$("c"+(i+1)+"_0");
   if(prox && !prox.disabled && !prox.readOnly) prox.focus();
 }
@@ -7513,7 +7519,7 @@ desenha = function(){
     if(!parse(ve).ok){ toast("Preencha o lado esquerdo."); return; }
     est[i].series[s]=juntaLado(ve,vd);
     ce.value=ve; cd.value=vd; ce.disabled=true; cd.disabled=true;
-    b.classList.add("ok"); soma();
+    b.classList.add("ok"); soma(); reiniciaDescanso(i);
   });
 };
 /* mostra o grupo muscular ao lado do nome, durante o treino */
@@ -8128,7 +8134,7 @@ function confirmaDual(i,s){
   est[i].series[s]=juntaDual(vs,vi);
   cs.value=vs; ci.value=vi; cs.disabled=true; ci.disabled=true;
   bl.classList.add("ok"); soma();
-  if(!timers[i] && ALVOS[i]==null && s<2) play(i);                  // descanso começa sozinho
+  reiniciaDescanso(i);                                                // descanso começa sozinho
   const prox=$("cs"+i+"_"+(s+1)) || $("c"+(i+1)+"_0");
   if(prox && !prox.disabled && !prox.readOnly) prox.focus();
 }
@@ -9145,10 +9151,10 @@ function montaKR(cx, tipo, i, s){
     _soReps: tipo==="s" || tipo==="i" || ehAbdominal(e.nome)});
   w.dataset.de=cx.id;
   w.innerHTML=(tipo==="s"||tipo==="i"? '<span class="kr-rot">'+(tipo==="s"?"supra":"infra")+'</span>' : '')+
-    '<input class="kr-kg" inputmode="decimal" autocomplete="off" placeholder="'+((ph[0]&&ph[0].kg)||"–")+'">'+
-    '<span class="kr-u">kg</span>'+
     '<input class="kr-rp" inputmode="numeric" autocomplete="off" placeholder="'+((ph[0]&&ph[0].rp)||"–")+'">'+
     '<span class="kr-u">reps</span>'+
+    '<input class="kr-kg" inputmode="decimal" autocomplete="off" placeholder="'+((ph[0]&&ph[0].kg)||"–")+'">'+
+    '<span class="kr-u">kg</span>'+
     (tipo===""? '<button class="kr-drop" type="button">drop</button>' : '');
   cx.parentNode.insertBefore(w, cx);
   cx.classList.add("cx-oculto");
@@ -9167,19 +9173,20 @@ function montaKR(cx, tipo, i, s){
   kg.value=w._v.kg||""; rp.value=w._v.rp||"";
   kg.oninput=()=>{ w._v.kg=kg.value; salvaKR(w); };
   rp.oninput=()=>{ w._v.rp=rp.value; salvaKR(w); };
-  kg.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); rp.focus(); } };
-  rp.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); avancaKR(w); } };
+  /* repetições primeiro, depois o peso */
+  rp.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); kg.focus(); } };
+  kg.onkeydown=ev=>{ if(ev.key==="Enter"){ ev.preventDefault(); avancaKR(w); } };
   if(dr) dr.onclick=()=>{
     w._v.drop=!w._v.drop;
     if(w._v.drop && !(w._v.et||[]).length) w._v.et=[{kg:"",rp:""}];
     salvaKR(w); pintaEtapas(w, false);
-    if(w._v.drop){ const p=w._etapas.querySelector(".kr-kg"); if(p) p.focus(); }
+    if(w._v.drop){ const p=w._etapas.querySelector(".kr-rp"); if(p) p.focus(); }
   };
   /* tocar numa série já confirmada abre para corrigir */
   w.addEventListener("click", ()=>{
     if(cx.readOnly && typeof cx.onclick==="function"){
       cx.onclick(); sincronizaKR();
-      setTimeout(()=>{ const k=w.querySelector(".kr-kg"); if(k && !k.readOnly) k.focus(); },0);
+      setTimeout(()=>{ const k=w.querySelector(".kr-rp"); if(k && !k.readOnly) k.focus(); },0);
     }
   });
   if((e.series||[])[s]==null && (w._v.kg || w._v.rp || tipo==="e" || tipo==="d" || tipo==="")) salvaKR(w);
@@ -9190,10 +9197,10 @@ function pintaEtapas(w, fixo){
   box.classList.remove("oculto");
   const et=w._v.et && w._v.et.length? w._v.et : (w._v.et=[{kg:"",rp:""}]);
   box.innerHTML=et.map((x,k)=>'<div class="kr-et"><span class="kr-seta">↳</span><span class="kr">'+
-      '<input class="kr-kg" data-et="'+k+'" inputmode="decimal" autocomplete="off" placeholder="'+((w._ph[k+1]&&w._ph[k+1].kg)||"–")+'">'+
-      '<span class="kr-u">kg</span>'+
       '<input class="kr-rp" data-et="'+k+'" inputmode="numeric" autocomplete="off" placeholder="'+((w._ph[k+1]&&w._ph[k+1].rp)||"–")+'">'+
-      '<span class="kr-u">reps</span></span>'+
+      '<span class="kr-u">reps</span>'+
+      '<input class="kr-kg" data-et="'+k+'" inputmode="decimal" autocomplete="off" placeholder="'+((w._ph[k+1]&&w._ph[k+1].kg)||"–")+'">'+
+      '<span class="kr-u">kg</span></span>'+
       (fixo? '' : '<button class="kr-tira" type="button" data-tira="'+k+'" aria-label="Tirar esta etapa">✕</button>')+'</div>').join("")+
     (fixo || et.length>=3? '' : '<button class="kr-mais" type="button">+ etapa</button>');
   box.querySelectorAll("input").forEach(inp=>{
@@ -9202,8 +9209,8 @@ function pintaEtapas(w, fixo){
     inp.readOnly=fixo;
     inp.oninput=()=>{ et[k][campo]=inp.value; salvaKR(w); };
     inp.onkeydown=ev=>{ if(ev.key!=="Enter") return; ev.preventDefault();
-      if(campo==="kg"){ const r=box.querySelector('.kr-rp[data-et="'+k+'"]'); if(r) r.focus(); }
-      else { const nx=box.querySelector('.kr-kg[data-et="'+(k+1)+'"]'); if(nx) nx.focus(); else avancaKR(w, true); } };
+      if(campo==="rp"){ const r=box.querySelector('.kr-kg[data-et="'+k+'"]'); if(r) r.focus(); }
+      else { const nx=box.querySelector('.kr-rp[data-et="'+(k+1)+'"]'); if(nx) nx.focus(); else avancaKR(w, true); } };
   });
   box.querySelectorAll("[data-tira]").forEach(b=> b.onclick=()=>{
     et.splice(+b.dataset.tira,1);
@@ -9212,15 +9219,15 @@ function pintaEtapas(w, fixo){
   });
   const mais=box.querySelector(".kr-mais");
   if(mais) mais.onclick=()=>{ et.push({kg:"",rp:""}); salvaKR(w); pintaEtapas(w, false);
-    const ins=box.querySelectorAll(".kr-kg"); ins[ins.length-1].focus(); };
+    const ins=box.querySelectorAll(".kr-rp"); ins[ins.length-1].focus(); };
 }
 /* Enter no último campo: vai para o próximo lado/etapa ou confirma a série */
 function avancaKR(w, doDrop){
-  if(!doDrop && w._v.drop && w._etapas){ const p=w._etapas.querySelector(".kr-kg"); if(p){ p.focus(); return; } }
+  if(!doDrop && w._v.drop && w._etapas){ const p=w._etapas.querySelector(".kr-rp"); if(p){ p.focus(); return; } }
   const bloco=w.closest(".serie-uni, .serie-dual, .linha");
   const ws=bloco? [...bloco.querySelectorAll(".kr")].filter(x=>x._cx) : [];
   const k=ws.indexOf(w);
-  if(k>=0 && k<ws.length-1){ ws[k+1].querySelector(".kr-kg").focus(); return; }
+  if(k>=0 && k<ws.length-1){ ws[k+1].querySelector(".kr-rp").focus(); return; }
   const ok=bloco && bloco.querySelector("[data-m],[data-mu],[data-md]");
   if(ok) ok.click();
 }
@@ -9265,7 +9272,7 @@ confirmar = function(i,s){
   if(est[i] && est[i].series[s]!=null){                       // vai para a próxima série
     const prox=$("c"+i+"_"+(s+1)) || $("c"+(i+1)+"_0");
     const w=prox && prox.previousElementSibling;
-    const k=w && w.classList.contains("kr") && w.querySelector(".kr-kg");
+    const k=w && w.classList.contains("kr") && w.querySelector(".kr-rp");
     if(k && !k.readOnly && !k.disabled) k.focus();
   }
 };
@@ -9755,6 +9762,102 @@ $("instaShare").onclick=async()=>{
 };
 const veuInsta=veu2.onclick;
 veu2.onclick=function(){ if($("folhaInsta").classList.contains("on")){ fechaInsta(); return; } return veuInsta.apply(this,arguments); };
+
+/* ================= repetir a série de cima, descanso depois de toda série e aviso flutuante ================= */
+/* o descanso começa sozinho depois de toda série, inclusive a última, com o tempo do próprio exercício;
+   se ainda estava contando, recomeça */
+function reiniciaDescanso(i){
+  if(timers[i] || ALVOS[i]!=null) play(i);
+  play(i);
+}
+/* "=" repete a série de cima e já confirma */
+function copiaAnterior(i, s){
+  const e=est[i]; if(!e || s<1 || e.series[s]!=null) return;
+  const ant=e.series[s-1];
+  if(!serieComNumero(ant)){ toast("Confirme a série anterior primeiro."); return; }
+  if(ehDual(e.nome) && $("cs"+i+"_"+s)){
+    const p=partesDual(ant); $("cs"+i+"_"+s).value=p.s; $("ci"+i+"_"+s).value=p.i; confirmaDual(i,s);
+  } else if($("ce"+i+"_"+s)){
+    const p=partesLado(ant), bt=document.querySelector('[data-mu="'+i+'_'+s+'"]');
+    $("ce"+i+"_"+s).value=p.e; $("cd"+i+"_"+s).value=p.d;
+    bt.closest(".serie-uni").querySelectorAll(".kr").forEach(w=>delete w.dataset.erro);
+    bt.click();
+  } else { $("c"+i+"_"+s).value=ant; confirmar(i,s); }
+  sincronizaKR();
+}
+function mostraCopias(){
+  document.querySelectorAll("#lista [data-cp]").forEach(b=>{
+    const [i,s]=b.dataset.cp.split("_").map(Number), e=est[i];
+    b.classList.toggle("oculto", !e || e.pulado || e.series[s]!=null || !serieComNumero(e.series[s-1]));
+  });
+}
+const desenhaCopia=desenha;
+desenha = function(){
+  desenhaCopia();
+  if(!est) return;
+  est.forEach((e,i)=>{
+    if(e.simples) return;
+    e.series.forEach((_,s)=>{
+      if(s<1) return;
+      const id=i+"_"+s, bt='<button class="kr-copia" type="button" data-cp="'+id+'" aria-label="Repetir a série anterior">=</button>';
+      const dual=$("cs"+id) && $("cs"+id).closest(".serie-dual"), uni=$("ce"+id) && $("ce"+id).closest(".serie-uni"), lin=$("l"+id);
+      if(dual){ if(!dual.querySelector("[data-cp]")) dual.querySelector(".marca").insertAdjacentHTML("beforebegin", bt); }
+      else if(uni){ const cab=uni.querySelector(".cab-s"); if(cab && !cab.querySelector("[data-cp]")) cab.insertAdjacentHTML("beforeend", bt); }
+      else if(lin && lin.style.display!=="none" && !lin.querySelector("[data-cp]")) lin.querySelector(".marca").insertAdjacentHTML("beforebegin", bt);
+    });
+  });
+  mostraCopias();
+};
+$("lista").addEventListener("click", ev=>{
+  const b=ev.target.closest("[data-cp]"); if(!b) return;
+  const [i,s]=b.dataset.cp.split("_").map(Number); copiaAnterior(i,s);
+});
+const sincronizaCopia=sincronizaKR;
+sincronizaKR = function(){ sincronizaCopia(); mostraCopias(); };
+/* "encerrar sem cardio?" sem esperar os segundos */
+const abreSemCardioEspera=abreSemCardio;
+abreSemCardio = function(aoConfirmar){
+  abreSemCardioEspera(aoConfirmar);
+  clearInterval(semCTimer); $("semCok").disabled=false; $("semCconta").textContent="";
+};
+/* aviso flutuante: fica acima da barra do "Encerrar", tem ✕ e sai arrastando para o lado ou para baixo */
+const toastMP=toast;
+toast = function(txt, acao){
+  const t=$("toast"), tela=$(telaAtual()), barra=tela && tela.querySelector(".rodape, .salvar");
+  t.style.transition=""; t.style.transform=""; t.style.opacity="";
+  t.style.setProperty("--tb", ((barra && barra.offsetParent!==null? barra.offsetHeight : 0)+22)+"px");
+  return toastMP(txt, acao);
+};
+function fechaToast(){ clearTimeout(tToast); $("toast").classList.remove("on"); }
+$("toastFecha").onclick=fechaToast;
+(function(){
+  const t=$("toast"); let x0=null, y0=0, dx=0, dy=0;
+  t.addEventListener("pointerdown", e=>{
+    if(e.target.closest("button")) return;
+    x0=e.clientX; y0=e.clientY; dx=dy=0; t.style.transition="none"; clearTimeout(tToast);
+    try{ t.setPointerCapture(e.pointerId); }catch(x){}
+  });
+  t.addEventListener("pointermove", e=>{
+    if(x0==null) return;
+    dx=e.clientX-x0; dy=Math.max(0, e.clientY-y0);
+    t.style.transform="translate("+dx+"px,"+dy+"px)";
+    t.style.opacity=String(1-Math.min(.7, Math.max(Math.abs(dx), dy*2)/300));
+  });
+  const solta=()=>{
+    if(x0==null) return; x0=null;
+    t.style.transition=""; t.style.opacity="";
+    if(Math.abs(dx)>70 || dy>40){
+      t.style.transform = Math.abs(dx)>70? "translateX("+(dx>0? "" : "-")+"130%)" : "translateY(160%)";
+      setTimeout(()=>{ t.classList.remove("on"); t.style.transition="none"; t.style.transform="";
+        requestAnimationFrame(()=>{ t.style.transition=""; }); }, 220);
+    } else {
+      t.style.transform="";
+      tToast=setTimeout(()=>t.classList.remove("on"), 3000);
+    }
+  };
+  t.addEventListener("pointerup", solta);
+  t.addEventListener("pointercancel", solta);
+})();
 
 /* ================= carregamento protegido =================
    enquanto os dados salvos são lidos (ao abrir o app ou ao restaurar um backup), nada é gravado; se a leitura
