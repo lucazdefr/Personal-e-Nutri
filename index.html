@@ -932,6 +932,14 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
   color:var(--aco);font-size:15px;line-height:1;padding:0}
 .kr-copia:active{border-color:var(--brasa);color:var(--brasa)}
 .serie-uni .cab-s .kr-copia{width:30px;height:26px;font-size:13px;margin-left:auto}
+.kr-max{flex:none;height:30px;border-radius:7px;border:1px solid var(--linha2);background:none;color:var(--fraco);
+  font-size:11px;padding:0 7px}
+.kr-max.on{border-color:transparent;background:#2A2110;color:var(--brasa);font-weight:700}
+.serie-uni .cab-s .kr-max{height:26px;margin-left:6px}
+.serie-uni .cab-s .kr-copia.oculto + .kr-max{margin-left:auto}
+.mais15{flex:none;background:none;border:1px solid #4A3A18;border-radius:8px;color:var(--brasa);font-size:12px;
+  font-weight:600;padding:7px 9px}
+.crono .play:not(.rodando) ~ .mais15{display:none}
 .kr{flex:1;min-width:0;display:flex;align-items:center;gap:5px}
 .kr input{width:0;flex:1 1 0;min-width:0;background:none;border:0;border-bottom:1px solid var(--linha2);
   color:var(--texto);font-size:17px;font-weight:500;padding:7px 1px;outline:none;text-align:center;
@@ -9125,6 +9133,7 @@ function textoKR(v, ph, tipo, soReps){
   if(!kg && !rp && !et.some(x=>x.kg||x.rp)){
     /* vazio repete a última vez; sem última vez, a série normal precisa dos números */
     if(tipo==="e" || tipo==="d") return {txt: ph[0] && ph[0].kg && ph[0].rp? ph[0].kg+"x"+ph[0].rp : ""};
+    if(tipo==="" && ph.sug && ph[0] && ph[0].rp) return {txt: ph[0].kg+"x"+ph[0].rp};    // vale o peso sugerido
     if(tipo==="" && !(ph[0] && ph[0].rp && (ph[0].kg || soReps))) return {erro:"Preencha peso e repetições."};
     return {txt:""};
   }
@@ -9146,6 +9155,7 @@ function montaKR(cx, tipo, i, s){
   const e=est[i]; if(!e) return;
   cx.dataset.kr="1";
   const ph=partesSerie(phDoCampo(cx));
+  aplicaSugestao(ph, e.nome, s, tipo);
   const w=document.createElement("span"); w.className="kr";
   Object.assign(w, {_cx:cx, _e:e, _s:s, _tipo:tipo, _ph:ph, _chave:tipo+s,
     _soReps: tipo==="s" || tipo==="i" || ehAbdominal(e.nome)});
@@ -9269,8 +9279,9 @@ const confirmarKR=confirmar;
 confirmar = function(i,s){
   confirmarKR(i,s);
   sincronizaKR();
-  if(est[i] && est[i].series[s]!=null){                       // vai para a próxima série
-    const prox=$("c"+i+"_"+(s+1)) || $("c"+(i+1)+"_0");
+  /* vai para a próxima série do mesmo exercício; terminado o exercício, a tela segue o descanso do próximo */
+  if(est[i] && est[i].series[s]!=null && est[i].series.some(x=>x==null)){
+    const prox=$("c"+i+"_"+(s+1));
     const w=prox && prox.previousElementSibling;
     const k=w && w.classList.contains("kr") && w.querySelector(".kr-rp");
     if(k && !k.readOnly && !k.disabled) k.focus();
@@ -9311,21 +9322,22 @@ desenha = function(){
     const c=ant && prontoParaSubir(ant.series, e.nome);
     if(c==null) return;
     const fx=b.querySelector(".faixa");
-    if(fx) fx.insertAdjacentHTML("afterend",'<div class="dica-subir">Da última vez você fez 12 ou mais repetições em todas as séries com <b>'+
+    if(fx) fx.insertAdjacentHTML("afterend",'<div class="dica-subir">Da última vez você fez 12 ou mais repetições nas séries com <b>'+
       fmtKg(c)+' kg</b>: hora de subir a carga.</div>');
   });
   sincronizaKR();
 };
-/* 12 repetições em todas as séries (cada lado, no unilateral) = pronto para subir; devolve a carga usada */
+/* 12 repetições ou mais nas séries feitas com a carga máxima da sessão = pronto para subir
+   (as de 50% e 80% não contam; no unilateral, cada lado); devolve a carga */
 function prontoParaSubir(series, nome){
   if(ehAbdominal(nome)) return null;
-  const feitas=(series||[]).filter(serieComNumero);
-  if(!feitas.length) return null;
-  let carga=0;
-  const ok=feitas.every(s=>String(s).split("|").every(l=>{
-    const a=analisaSerie(l.trim()); if(!a) return false;
-    carga=Math.max(carga, a.carga); return a.reps>=12; }));
-  return ok && carga>0? carga : null;
+  const lados=[];
+  (series||[]).filter(serieComNumero).forEach(s=>String(s).split("|").forEach(l=>{
+    const a=analisaSerie(l.trim()); if(a) lados.push(a); }));
+  if(!lados.length) return null;
+  const carga=Math.max(...lados.map(a=>a.carga));
+  if(!(carga>0)) return null;
+  return lados.filter(a=>a.carga===carga).every(a=>a.reps>=12)? carga : null;
 }
 
 /* ================= progressão de carga =================
@@ -9444,9 +9456,12 @@ function abreProgressao(nome, periodo){
       '<div>sessões<b>'+ses.length+'</b></div>'+
       '<div>última<b>'+diasAtras(u.iso)+'</b></div>'+
     '</div>'+
-    (st.sub!=null? '<div class="dica-subir" style="margin:12px 0 0">Na última sessão você fez 12 ou mais repetições em todas as séries com <b>'+
+    '<div class="quebra">'+(CARGA_MAX[canon(nome)]
+      ? 'Carga máxima marcada: <b>'+fmtKg(CARGA_MAX[canon(nome)].kg)+' kg</b> em '+dtBr(CARGA_MAX[canon(nome)].iso)+'.'
+      : 'Carga máxima considerada: <b>'+fmtKg(st.rec.max)+' kg</b>, o maior peso registrado. Para corrigir, use o botão “máx” no treino.')+'</div>'+
+    (st.sub!=null? '<div class="dica-subir" style="margin:12px 0 0">Na última sessão você fez 12 ou mais repetições nas séries com <b>'+
         fmtKg(st.sub)+' kg</b>: hora de subir a carga.</div>'
-      : st.parado>=4? '<div class="parado" style="margin:12px 0 0">◦ mesma carga há '+st.parado+' sessões: busque 12 repetições em todas as séries para subir.</div>' : '')+
+      : st.parado>=4? '<div class="parado" style="margin:12px 0 0">◦ mesma carga há '+st.parado+' sessões: busque 12 repetições nas séries com a carga máxima para subir.</div>' : '')+
     '</div>'+
     grafLinha({titulo:"Maior carga por sessão", pts:ses.map(x=>({iso:x.iso, v:x.max})), cor:"#FFB020", unY:" kg",
       legY:"maior carga usada na sessão (o drop não conta)", menorMelhor:false,
@@ -9764,11 +9779,19 @@ const veuInsta=veu2.onclick;
 veu2.onclick=function(){ if($("folhaInsta").classList.contains("on")){ fechaInsta(); return; } return veuInsta.apply(this,arguments); };
 
 /* ================= repetir a série de cima, descanso depois de toda série e aviso flutuante ================= */
-/* o descanso começa sozinho depois de toda série, inclusive a última, com o tempo do próprio exercício;
-   se ainda estava contando, recomeça */
+/* o descanso começa sozinho depois de toda série, com o tempo do próprio exercício (se ainda estava
+   contando, recomeça). Na última série, quem conta é o próximo exercício da lista que ainda tem séries,
+   e a tela vai até ele; depois do último exercício do treino não há descanso. */
 function reiniciaDescanso(i){
+  const e=est[i];
   if(timers[i] || ALVOS[i]!=null) play(i);
-  play(i);
+  if(!e || e.series.some(x=>x==null)){ play(i); return; }
+  const j=est.findIndex((x,k)=>k>i && !x.simples && !x.pulado && x.series.some(v=>v==null));
+  if(j<0) return;
+  if(timers[j] || ALVOS[j]!=null) play(j);
+  play(j);
+  const bloco=document.querySelectorAll("#lista .ex")[j];
+  if(bloco) setTimeout(()=>bloco.scrollIntoView({behavior:"smooth", block:"start"}), 80);
 }
 /* "=" repete a série de cima e já confirma */
 function copiaAnterior(i, s){
@@ -9858,6 +9881,97 @@ $("toastFecha").onclick=fechaToast;
   t.addEventListener("pointerup", solta);
   t.addEventListener("pointercancel", solta);
 })();
+
+/* ================= carga máxima, peso sugerido e +15 s no descanso =================
+   a carga máxima é a marcada por você com "máx" (vale a última marcação); sem marcação, o maior peso
+   já registrado no app. O peso sugerido é 50% dela na 1ª série, 80% na 2ª e 100% da 3ª em diante. */
+let CARGA_MAX={};                                  // exercício -> {kg, iso, s, anterior}
+const estadoCM=estadoAtual;
+estadoAtual=function(){ return {...estadoCM(), cargaMax:CARGA_MAX}; };
+const restaurarCM=restaurarEstado;
+restaurarEstado=async function(){
+  await restaurarCM();
+  try{ const e=await BD.get("estado"); if(e && e.cargaMax && typeof e.cargaMax==="object") CARGA_MAX=e.cargaMax; }catch(x){}
+};
+function cargaMaxima(nome){
+  const m=CARGA_MAX[canon(nome)];
+  if(m && m.kg>0) return m.kg;
+  const ses=sessoesProg(nome); if(!ses.length) return null;
+  const max=Math.max(...ses.map(x=>x.max));
+  return max>0? max : null;
+}
+const PCT_SERIE=[0.5, 0.8];                        // 1ª e 2ª série; da 3ª em diante, 100%
+function aplicaSugestao(ph, nome, s, tipo){
+  if(!(tipo==="" || tipo==="e" || tipo==="d") || ehAbdominal(nome)) return;
+  const max=cargaMaxima(nome); if(!max) return;
+  const kg=max*(s<PCT_SERIE.length? PCT_SERIE[s] : 1);
+  ph[0]={kg:String(Math.round(kg*100)/100).replace(".",","), rp:(ph[0]&&ph[0].rp)||""};
+  ph.sug=true;
+}
+/* depois de marcar a máxima, as séries ainda abertas do exercício recebem a sugestão nova */
+function atualizaSugestoes(e){
+  document.querySelectorAll("#lista .kr[data-de]").forEach(w=>{
+    if(w._e!==e || (e.series||[])[w._s]!=null) return;
+    const ph=partesSerie(phDoCampo(w._cx));
+    aplicaSugestao(ph, e.nome, w._s, w._tipo);
+    w._ph=ph;
+    const k=w.querySelector(".kr-kg"); if(k) k.placeholder=(ph[0]&&ph[0].kg)||"–";
+    salvaKR(w);
+  });
+}
+function mostraMaximos(){
+  document.querySelectorAll("#lista [data-mx]").forEach(b=>{
+    const [i,s]=b.dataset.mx.split("_").map(Number), e=est[i], v=e && e.series[s];
+    const kg=v!=null && serieComNumero(v)? maxDeSeries([v]).max : 0;
+    b.classList.toggle("oculto", !(kg>0) || !!e.pulado);
+    const m=e && CARGA_MAX[canon(e.nome)];
+    b.classList.toggle("on", !!(m && m.iso===dataDoTreino() && m.s===s));
+  });
+}
+const desenhaMax=desenha;
+desenha = function(){
+  desenhaMax();
+  if(!est) return;
+  est.forEach((e,i)=>{
+    if(e.simples || ehAbdominal(e.nome)) return;
+    e.series.forEach((_,s)=>{
+      const id=i+"_"+s, bt='<button class="kr-max oculto" type="button" data-mx="'+id+'" aria-label="Marcar como carga máxima">máx</button>';
+      const uni=$("ce"+id) && $("ce"+id).closest(".serie-uni"), lin=$("l"+id);
+      if(uni){ const cab=uni.querySelector(".cab-s"); if(cab && !cab.querySelector("[data-mx]")) cab.insertAdjacentHTML("beforeend", bt); }
+      else if(lin && lin.style.display!=="none" && !lin.querySelector("[data-mx]")) lin.querySelector(".marca").insertAdjacentHTML("beforebegin", bt);
+    });
+  });
+  /* +15 s: aparece enquanto o descanso conta e soma só a este descanso */
+  document.querySelectorAll("#lista .crono").forEach(cr=>{
+    const conta=cr.querySelector(".conta"); if(!conta || cr.querySelector(".mais15")) return;
+    const i=conta.id.replace("conta","");
+    conta.insertAdjacentHTML("afterend",'<button class="mais15" type="button" data-m15="'+i+'">+15s</button>');
+  });
+  mostraMaximos();
+};
+$("lista").addEventListener("click", ev=>{
+  const b=ev.target.closest("[data-mx]"); if(!b) return;
+  const [i,s]=b.dataset.mx.split("_").map(Number), e=est[i]; if(!e || e.series[s]==null) return;
+  const nome=canon(e.nome), antes=CARGA_MAX[nome]||null, iso=dataDoTreino();
+  const kg=maxDeSeries([e.series[s]]).max; if(!(kg>0)) return;
+  const volta=()=>{ if(antes) CARGA_MAX[nome]=antes; else delete CARGA_MAX[nome]; salvar(); atualizaSugestoes(e); mostraMaximos(); };
+  if(antes && antes.iso===iso && antes.s===s){              // tocar de novo desmarca
+    if(antes.anterior) CARGA_MAX[nome]=antes.anterior; else delete CARGA_MAX[nome];
+    toast("Marcação de carga máxima tirada.", volta);
+  } else {
+    CARGA_MAX[nome]={kg, iso, s, anterior: antes? {kg:antes.kg, iso:antes.iso, s:antes.s} : null};
+    toast("Carga máxima de "+nome+": "+fmtKg(kg)+" kg.", volta);
+  }
+  salvar(); atualizaSugestoes(e); mostraMaximos();
+});
+$("lista").addEventListener("click", ev=>{
+  const b=ev.target.closest("[data-m15]"); if(!b) return;
+  const i=b.dataset.m15;
+  if(ALVOS[i]==null) return;
+  ALVOS[i]+=15000; corrigeCronometros();
+});
+const sincronizaMax=sincronizaKR;
+sincronizaKR = function(){ sincronizaMax(); mostraMaximos(); };
 
 /* ================= carregamento protegido =================
    enquanto os dados salvos são lidos (ao abrir o app ou ao restaurar um backup), nada é gravado; se a leitura
