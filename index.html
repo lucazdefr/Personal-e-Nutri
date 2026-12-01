@@ -939,7 +939,6 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
 .serie-uni .cab-s .kr-copia.oculto + .kr-max{margin-left:auto}
 .mais15{flex:none;background:none;border:1px solid #4A3A18;border-radius:8px;color:var(--brasa);font-size:12px;
   font-weight:600;padding:7px 9px}
-.crono .play:not(.rodando) ~ .mais15{display:none}
 .kr{flex:1;min-width:0;display:flex;align-items:center;gap:5px}
 .kr input{width:0;flex:1 1 0;min-width:0;background:none;border:0;border-bottom:1px solid var(--linha2);
   color:var(--texto);font-size:17px;font-weight:500;padding:7px 1px;outline:none;text-align:center;
@@ -1010,6 +1009,29 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
   font-size:12.5px;color:var(--medio)}
 .ex.movido{animation:movido 1s ease-out}
 @keyframes movido{from{background:#2A2110}to{background:transparent}}
+/* descanso por série: uma linha acima de cada série; a de cima de tudo, com as setas, é a da 1ª série */
+.dsc{display:flex;align-items:center;gap:8px}
+.desc-lin{padding:1px 0 4px 28px}
+.dsc select{flex:none;background-color:var(--sub);border:1px solid var(--linha2);border-radius:7px;color:var(--medio);
+  font-size:12.5px;padding:6px 22px 6px 8px;font-family:inherit;outline:none;font-variant-numeric:tabular-nums;
+  -webkit-appearance:none;appearance:none;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='9' height='6'><path d='M0 0h9L4.5 6z' fill='%236E6E78'/></svg>");
+  background-repeat:no-repeat;background-position:right 8px center}
+.dsc select.vazio{color:var(--fraco);border-style:dashed}
+.dsc .play{width:30px;height:30px;font-size:11px}
+.dsc .conta{font-size:14px;min-width:0}
+.dsc .mais15{padding:5px 8px;font-size:11.5px}
+.dsc .play:not(.rodando) ~ .mais15{display:none}
+.dsc.espera select{border:1px solid var(--brasa);color:var(--brasa)}
+.dsc.espera .conta{font-size:12px;font-weight:500}
+/* considerar o treino do dia como o novo treino da letra */
+.rs-novo{display:flex;flex-direction:column;gap:6px}
+.rs-acao .novo-t{background:none;border:1px solid #4A3A18;color:var(--brasa);font-weight:600}
+.rs-novo-det{font-size:12px;color:var(--fraco);line-height:1.45;padding:0 2px 4px}
+.rs-novo-ok{font-size:13px;color:var(--verde);padding:4px 2px 6px}
+/* imagem do treino pelo histórico */
+.item .foto-h{display:flex;align-items:center;justify-content:center}
+.item .foto-h:active{border-color:var(--brasa);color:var(--brasa)}
 
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -1698,13 +1720,7 @@ function desenha(){
           ${spark(ex.h)}
         </div>
         ${parou?`<div class="parado">◦ mesma carga há ${parou} sessões</div>`:""}
-        <div class="crono">
-          <select data-crono="${i}">
-            ${TEMPOS.map(t=>`<option value="${t}"${t===e.t?" selected":""}>${t}s</option>`).join("")}
-          </select>
-          <button class="play" data-play="${i}">▶</button>
-          <span class="conta" id="conta${i}"></span>
-        </div>
+        <div class="crono"></div>
         ${e.series.map((_,s)=>`
           <div class="linha" id="l${i}_${s}">
             <span class="s">${s+1}</span>
@@ -1789,7 +1805,7 @@ function confirmar(i,s){
   if(!p.ok){ av.textContent=p.erro||"Preencha a série."; return; }
   av.textContent=""; cx.value=txt; cx.disabled=true;
   est[i].series[s]=txt; li.classList.add("ok"); delta(i,s); soma();
-  reiniciaDescanso(i);                     // descanso começa sozinho
+  reiniciaDescanso(i,s);                   // descanso começa sozinho
   const prox=$("c"+i+"_"+(s+1))||$("c"+(i+1)+"_0");
   if(prox && !prox.disabled && !prox.readOnly) prox.focus();
 }
@@ -3734,7 +3750,7 @@ abrirTreino = function(L){ editandoSessao=null;
     const antes=JSON.parse(JSON.stringify(DIAS[iso].treino));
     DIAS[iso].treino={ficha:fichaAtual, kcal:kcalTreino()+kcalCardio(), series:c,
       cardio: cardio.fez? (cardio.texto||"sim") : null,
-      detalhe: detalheSessao()};
+      detalhe: detalheSessao(), ...(antes && antes.dur? {dur:antes.dur} : {})};   // a duração continua com o treino
     salvar();
     editandoSessao=null; $("avisoEdicao").classList.add("oculto");
     pintaHistorico(); pintaHome(); pintaNutri();
@@ -4867,47 +4883,55 @@ async function seguraTela(){
 }
 function soltaTela(){ try{ if(wakeLock){ wakeLock.release(); wakeLock=null; } }catch(e){} }
 
-play = function(i){
-  const conta=$("conta"+i), bt=document.querySelector('[data-play="'+i+'"]');
-  if(!conta||!bt) return;
-  if(timers[i]||ALVOS[i]!=null){
-    clearInterval(timers[i] && timers[i].id); delete timers[i]; delete ALVOS[i];
-    conta.textContent=""; conta.classList.remove("fim");
-    bt.textContent="▶"; bt.classList.remove("rodando");
+/* cada série tem o próprio descanso, na linha logo acima dela. A chave é "exercício_série":
+   "2_1" é o descanso antes da 2ª série do 3º exercício. Só um descanso conta por vez. */
+let ESPERA=null;          // descanso que já devia contar, mas a linha ainda não tem tempo escolhido
+let PRONTO=null;          // o último descanso que terminou ("pronto")
+play = function(k){
+  k=String(k);
+  if(!/^\d+_\d+$/.test(k)) return;
+  if(timers[k] || ALVOS[k]!=null){                         // tocar de novo para
+    clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k];
     if(!Object.keys(ALVOS).length) soltaTela();
-    return;
+    pintaDescansos(); return;
   }
-  ALVOS[i]=Date.now()+est[i].t*1000;
-  bt.textContent="■"; bt.classList.add("rodando");
+  const [i,s]=k.split("_").map(Number), e=est[i];
+  const seg=e && tempoDesc(e.nome, s);
+  paraDescansos(!!seg);
+  ESPERA=null; PRONTO=null;
+  if(!seg){ ESPERA=k; pintaDescansos(); return; }          // sem tempo: a linha espera você escolher
+  ALVOS[k]=Date.now()+seg*1000;
   seguraTela();
-  const tick=()=>{
-    const resta=Math.round((ALVOS[i]-Date.now())/1000);
-    if(resta<=0){
-      clearInterval(timers[i] && timers[i].id); delete timers[i]; delete ALVOS[i];
-      conta.textContent="pronto"; conta.classList.add("fim");
-      bt.textContent="▶"; bt.classList.remove("rodando");
-      tocar(); avisaDescanso(est[i].nome);
-      if(!Object.keys(ALVOS).length) soltaTela();
-      return;
-    }
-    conta.textContent=mmss(resta);
-  };
-  tick();
-  timers[i]={id:setInterval(tick,500)};
+  ligaContagem(k);
 };
+function ligaContagem(k){
+  clearInterval(timers[k] && timers[k].id);
+  const tick=()=>{
+    if(ALVOS[k]==null){ clearInterval(timers[k] && timers[k].id); delete timers[k]; return; }
+    if(ALVOS[k]-Date.now()<=0){
+      clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k];
+      PRONTO=k;
+      const [i,s]=k.split("_").map(Number), e=est[i];
+      tocar(); avisaDescanso(e? e.nome+" · "+(s+1)+"ª série" : "");
+      if(!Object.keys(ALVOS).length) soltaTela();
+    }
+    pintaDescansos();
+  };
+  timers[k]={id:setInterval(tick,500)};
+  tick();
+}
+function paraDescansos(semSoltar){
+  Object.keys(ALVOS).concat(Object.keys(timers)).forEach(k=>{
+    clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k]; });
+  if(!semSoltar) soltaTela();
+}
 /* ao voltar para o app, corrige o que passou com a tela apagada */
 function corrigeCronometros(){
-  Object.keys(ALVOS).forEach(i=>{
-    const conta=$("conta"+i), bt=document.querySelector('[data-play="'+i+'"]');
-    if(!conta) return;
-    const resta=Math.round((ALVOS[i]-Date.now())/1000);
-    if(resta<=0){
-      clearInterval(timers[i] && timers[i].id); delete timers[i]; delete ALVOS[i];
-      conta.textContent="pronto"; conta.classList.add("fim");
-      if(bt){ bt.textContent="▶"; bt.classList.remove("rodando"); }
-    } else conta.textContent=mmss(resta);
+  Object.keys(ALVOS).forEach(k=>{
+    if(ALVOS[k]-Date.now()<=0){ clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k]; PRONTO=k; }
   });
-  if(Object.keys(ALVOS).length) seguraTela();
+  if(Object.keys(ALVOS).length) seguraTela(); else soltaTela();
+  pintaDescansos();
 }
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) corrigeCronometros(); });
 window.addEventListener("focus", corrigeCronometros);
@@ -7527,7 +7551,7 @@ desenha = function(){
     if(!parse(ve).ok){ toast("Preencha o lado esquerdo."); return; }
     est[i].series[s]=juntaLado(ve,vd);
     ce.value=ve; cd.value=vd; ce.disabled=true; cd.disabled=true;
-    b.classList.add("ok"); soma(); reiniciaDescanso(i);
+    b.classList.add("ok"); soma(); reiniciaDescanso(i,s);
   });
 };
 /* mostra o grupo muscular ao lado do nome, durante o treino */
@@ -8142,7 +8166,7 @@ function confirmaDual(i,s){
   est[i].series[s]=juntaDual(vs,vi);
   cs.value=vs; ci.value=vi; cs.disabled=true; ci.disabled=true;
   bl.classList.add("ok"); soma();
-  reiniciaDescanso(i);                                                // descanso começa sozinho
+  reiniciaDescanso(i,s);                                              // descanso começa sozinho
   const prox=$("cs"+i+"_"+(s+1)) || $("c"+(i+1)+"_0");
   if(prox && !prox.disabled && !prox.readOnly) prox.focus();
 }
@@ -8333,7 +8357,7 @@ desenha = function(){
     }
     if(e.pulado){ e.pulado=false; desenha(); soma(); return; }
     if(e.series.some(x=>x!=null)){ toast("Este exercício já tem séries marcadas."); return; }
-    if(timers[i] || ALVOS[i]!=null) play(i);                       // para o cronômetro dele
+    paraDescansosDe(i);                                            // para o descanso dele
     e.pulado=true; desenha(); soma();
     toast("“"+e.nome+"” fica como não realizado hoje.", ()=>{ e.pulado=false; desenha(); soma(); });
   });
@@ -8350,6 +8374,7 @@ desenha = function(){
 function zeraCronometros(){
   Object.keys(timers).forEach(k=>{ clearInterval(timers[k] && timers[k].id); delete timers[k]; });
   Object.keys(ALVOS).forEach(k=>{ delete ALVOS[k]; });
+  ESPERA=null; PRONTO=null;
   soltaTela();
 }
 const abrirTreinoCr = abrirTreino;
@@ -8663,15 +8688,16 @@ function moveExercicio(i, dir){
   if(!est || j<0 || j>=est.length) return;
   const antes=document.querySelectorAll("#lista .ex")[i];
   const topoAntes=antes? antes.getBoundingClientRect().top : null;
-  const agora=Date.now(), alvos={};
-  Object.keys(ALVOS).forEach(k=>{ if(ALVOS[k]>agora) alvos[k]=ALVOS[k]; });
-  zeraCronometros();                                   // os números dos exercícios mudam de lugar
+  /* os números dos exercícios mudam de lugar: a chave "exercício_série" troca junto */
+  const muda=k=>{ if(!k) return k; const [a,s]=k.split("_").map(Number); return (a===i? j : a===j? i : a)+"_"+s; };
+  const agora=Date.now(), alvos={}, espera=muda(ESPERA), pronto=muda(PRONTO);
+  Object.keys(ALVOS).forEach(k=>{ if(ALVOS[k]>agora) alvos[muda(k)]=ALVOS[k]; });
+  zeraCronometros();
   [est[i],est[j]]=[est[j],est[i]];
   desenha(); soma();
-  Object.keys(alvos).forEach(k=>{
-    const n = +k===i? j : +k===j? i : +k;
-    play(n); ALVOS[n]=alvos[k];
-  });
+  Object.keys(alvos).forEach(k=>{ ALVOS[k]=alvos[k]; ligaContagem(k); });
+  if(Object.keys(alvos).length) seguraTela();
+  ESPERA=espera; PRONTO=pronto;
   corrigeCronometros();
   const bloco=document.querySelectorAll("#lista .ex")[j]; if(!bloco) return;
   if(topoAntes!=null) window.scrollBy(0, bloco.getBoundingClientRect().top-topoAntes);
@@ -9620,7 +9646,7 @@ function montaResumo(iso, t, minutos){
       texto:feitas.map(s=>textoSerieBonito(s, e.nome)).join(" · ")};
     if(!it.feito) return it;
     const m=maxDeSeries(feitas), soReps=!m.max;
-    it.melhor = soReps? feitas.length+" séries" : fmtKg(m.max)+" kg × "+m.reps;
+    it.melhor = soReps? feitas.length+(feitas.length===1? " série" : " séries") : fmtKg(m.max)+" kg × "+m.reps;
     if(soReps) return it;
     const antes=sessoesProg(e.nome, null, null).filter(x=>x.iso<iso);
     if(antes.length){
@@ -9726,7 +9752,7 @@ function desenhaStory(r, foto){
     g.fillStyle=it.rec? "#FFB020" : "#EDEDEF"; g.fillText(valor, W-M-lv, y);
     g.fillStyle="#EDEDEF"; g.font="600 "+Math.round(42*esc)+"px "+FONTE_IMG;
     g.fillText(cortaTexto(g, it.nome, W-2*M-lv-36), M, y);
-    const sub=it.rec? "RECORDE" : it.comp && it.comp!=="= igual"? it.comp : it.n+" séries";
+    const sub=it.rec? "RECORDE" : it.comp && it.comp!=="= igual"? it.comp : it.n+(it.n===1? " série" : " séries");
     g.fillStyle=it.rec? "#FFB020" : it.dif>0 || (it.comp||"")[0]==="↑"? "#4FB477" : "rgba(237,237,239,.55)";
     g.font=(it.rec? "700 " : "400 ")+Math.round(29*esc)+"px "+FONTE_IMG;
     g.fillText(sub, M, y+Math.round(42*esc));
@@ -9779,17 +9805,24 @@ const veuInsta=veu2.onclick;
 veu2.onclick=function(){ if($("folhaInsta").classList.contains("on")){ fechaInsta(); return; } return veuInsta.apply(this,arguments); };
 
 /* ================= repetir a série de cima, descanso depois de toda série e aviso flutuante ================= */
-/* o descanso começa sozinho depois de toda série, com o tempo do próprio exercício (se ainda estava
-   contando, recomeça). Na última série, quem conta é o próximo exercício da lista que ainda tem séries,
-   e a tela vai até ele; depois do último exercício do treino não há descanso. */
-function reiniciaDescanso(i){
-  const e=est[i];
-  if(timers[i] || ALVOS[i]!=null) play(i);
-  if(!e || e.series.some(x=>x==null)){ play(i); return; }
-  const j=est.findIndex((x,k)=>k>i && !x.simples && !x.pulado && x.series.some(v=>v==null));
-  if(j<0) return;
-  if(timers[j] || ALVOS[j]!=null) play(j);
-  play(j);
+/* depois de cada série começa sozinho o descanso da série seguinte (a linha logo abaixo da que você fez).
+   Na última série, conta o descanso da 1ª série do próximo exercício que ainda tem séries, e a tela vai
+   até ele; depois do último exercício do treino não há descanso. Linha sem tempo fica esperando você
+   escolher. Corrigir uma série não recomeça o descanso que já está contando. Editando um treino antigo,
+   nada começa sozinho. */
+function reiniciaDescanso(i, s){
+  const e=est[i]; if(!e || editandoSessao) return;
+  let alvo=null, j=i;
+  if(s!=null) for(let k=s+1;k<e.series.length;k++) if(e.series[k]==null){ alvo=i+"_"+k; break; }
+  if(alvo==null){ const k=e.series.findIndex(v=>v==null); if(k>=0) alvo=i+"_"+k; }
+  if(alvo==null){
+    j=est.findIndex((x,k)=>k>i && !x.simples && !x.pulado && x.series.some(v=>v==null));
+    if(j<0){ paraDescansos(); ESPERA=null; pintaDescansos(); return; }
+    alvo=j+"_"+est[j].series.findIndex(v=>v==null);
+  }
+  if(ALVOS[alvo]!=null || PRONTO===alvo) return;
+  play(alvo);
+  if(j===i) return;
   const bloco=document.querySelectorAll("#lista .ex")[j];
   if(bloco) setTimeout(()=>bloco.scrollIntoView({behavior:"smooth", block:"start"}), 80);
 }
@@ -9941,12 +9974,6 @@ desenha = function(){
       else if(lin && lin.style.display!=="none" && !lin.querySelector("[data-mx]")) lin.querySelector(".marca").insertAdjacentHTML("beforebegin", bt);
     });
   });
-  /* +15 s: aparece enquanto o descanso conta e soma só a este descanso */
-  document.querySelectorAll("#lista .crono").forEach(cr=>{
-    const conta=cr.querySelector(".conta"); if(!conta || cr.querySelector(".mais15")) return;
-    const i=conta.id.replace("conta","");
-    conta.insertAdjacentHTML("afterend",'<button class="mais15" type="button" data-m15="'+i+'">+15s</button>');
-  });
   mostraMaximos();
 };
 $("lista").addEventListener("click", ev=>{
@@ -9964,14 +9991,238 @@ $("lista").addEventListener("click", ev=>{
   }
   salvar(); atualizaSugestoes(e); mostraMaximos();
 });
+/* +15 s: aparece enquanto o descanso conta e soma só a este descanso (o tempo salvo da linha não muda) */
 $("lista").addEventListener("click", ev=>{
   const b=ev.target.closest("[data-m15]"); if(!b) return;
-  const i=b.dataset.m15;
-  if(ALVOS[i]==null) return;
-  ALVOS[i]+=15000; corrigeCronometros();
+  const k=b.dataset.m15;
+  if(ALVOS[k]==null) return;
+  ALVOS[k]+=15000; corrigeCronometros();
 });
 const sincronizaMax=sincronizaKR;
 sincronizaKR = function(){ sincronizaMax(); mostraMaximos(); };
+
+/* ================= descanso por série, novo treino da letra e imagem pelo histórico ================= */
+/* o tempo de cada linha começa em branco: você escolhe na primeira vez e ele fica salvo por exercício e
+   por série (o descanso antes da 1ª, da 2ª, da 3ª…); mudar de novo grava o tempo novo */
+let DESC_SERIE={};                                 // exercício -> [segundos antes da 1ª série, da 2ª, ...]
+const estadoDS=estadoAtual;
+estadoAtual=function(){ return {...estadoDS(), descSerie:DESC_SERIE}; };
+const restaurarDS=restaurarEstado;
+restaurarEstado=async function(){
+  await restaurarDS();
+  try{ const e=await BD.get("estado"); if(e && e.descSerie && typeof e.descSerie==="object") DESC_SERIE=e.descSerie; }catch(x){}
+};
+const TEMPOS_DESC=[30,40,45,60,75,90,120,150,180,210,240,300];
+function tempoDesc(nome, s){ const v=(DESC_SERIE[canon(nome)]||[])[s]; return v>0? v : null; }
+function gravaTempoDesc(nome, s, seg){
+  const c=canon(nome), l=(DESC_SERIE[c]||[]).slice();
+  while(l.length<=s) l.push(null);
+  l[s]=seg>0? seg : null;
+  while(l.length && l[l.length-1]==null) l.pop();
+  if(l.length) DESC_SERIE[c]=l; else delete DESC_SERIE[c];
+  salvar();
+}
+function paraDescansosDe(i){
+  Object.keys(ALVOS).concat(Object.keys(timers)).forEach(k=>{
+    if(k.split("_")[0]!==String(i)) return;
+    clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k]; });
+  if(ESPERA && ESPERA.split("_")[0]===String(i)) ESPERA=null;
+  if(PRONTO && PRONTO.split("_")[0]===String(i)) PRONTO=null;
+  if(!Object.keys(ALVOS).length) soltaTela();
+}
+function htmlDescanso(k){
+  return '<select data-ds="'+k+'" aria-label="Tempo de descanso"><option value="">descanso</option>'+
+      TEMPOS_DESC.map(t=>'<option value="'+t+'">'+mmss(t)+'</option>').join("")+'</select>'+
+    '<button class="play" type="button" data-play="'+k+'" aria-label="Começar ou parar o descanso">▶</button>'+
+    '<span class="conta" id="conta'+k+'"></span>'+
+    '<button class="mais15" type="button" data-m15="'+k+'">+15s</button>';
+}
+/* mostra em cada linha o tempo salvo e o que está acontecendo: contando, pronto ou esperando o tempo */
+function pintaDescansos(){
+  const vale=k=>{ if(!k) return false; const [i,s]=k.split("_").map(Number), e=est[i];
+    return !!e && !e.simples && !e.pulado && s<e.series.length; };
+  Object.keys(ALVOS).forEach(k=>{ if(!vale(k)){ clearInterval(timers[k] && timers[k].id); delete timers[k]; delete ALVOS[k]; } });
+  if(!vale(ESPERA)) ESPERA=null;
+  if(!vale(PRONTO)) PRONTO=null;
+  document.querySelectorAll("#lista .dsc[data-k]").forEach(l=>{
+    const k=l.dataset.k, [i,s]=k.split("_").map(Number), e=est[i]; if(!e) return;
+    const seg=tempoDesc(e.nome, s), sel=l.querySelector("select"), bt=l.querySelector(".play"), conta=l.querySelector(".conta");
+    if(!sel || !bt || !conta) return;
+    if(document.activeElement!==sel){
+      if(seg && !sel.querySelector('option[value="'+seg+'"]')) sel.insertAdjacentHTML("beforeend",'<option value="'+seg+'">'+mmss(seg)+'</option>');
+      sel.value=seg? String(seg) : "";
+    }
+    sel.classList.toggle("vazio", !seg);
+    const roda=ALVOS[k]!=null;
+    bt.classList.toggle("rodando", roda); bt.textContent=roda? "■" : "▶";
+    bt.classList.toggle("oculto", !seg && !roda);
+    l.classList.toggle("espera", ESPERA===k);
+    conta.classList.toggle("fim", !roda && PRONTO===k);
+    conta.textContent= roda? mmss(Math.max(0, Math.round((ALVOS[k]-Date.now())/1000)))
+      : PRONTO===k? "pronto" : ESPERA===k? "escolha o tempo" : "";
+  });
+}
+/* uma linha de descanso acima de cada série; a da 1ª série fica no lugar do antigo cronômetro, com as setas */
+const desenhaDesc=desenha;
+desenha = function(){
+  desenhaDesc();
+  if(!est) return;
+  const blocos=document.querySelectorAll("#lista .ex");
+  est.forEach((e,i)=>{
+    const b=blocos[i]; if(!b || e.simples) return;
+    e.series.forEach((_,s)=>{
+      const k=i+"_"+s;
+      if(b.querySelector('.dsc[data-k="'+k+'"]')) return;
+      if(s===0){
+        const cr=b.querySelector(".crono"); if(!cr) return;
+        cr.classList.add("dsc"); cr.dataset.k=k;
+        cr.insertAdjacentHTML("afterbegin", htmlDescanso(k));
+        return;
+      }
+      const lin=$("l"+k); if(!lin) return;
+      const ant=lin.previousElementSibling;           // versão unilateral ou de abdominal fica logo antes da linha escondida
+      const alvo=lin.style.display==="none" && ant && /\bserie-(uni|dual)\b/.test(ant.className)? ant : lin;
+      const d=document.createElement("div"); d.className="dsc desc-lin"; d.dataset.k=k;
+      d.innerHTML=htmlDescanso(k);
+      alvo.parentNode.insertBefore(d, alvo);
+    });
+  });
+  pintaDescansos();
+};
+$("lista").addEventListener("click", ev=>{
+  const b=ev.target.closest("button[data-play]"); if(!b) return;
+  play(b.dataset.play);
+});
+/* escolher o tempo grava para os próximos treinos; se a linha estava esperando (ou contando), começa com ele */
+$("lista").addEventListener("change", ev=>{
+  const sel=ev.target.closest("select[data-ds]"); if(!sel) return;
+  const k=sel.dataset.ds, [i,s]=k.split("_").map(Number), e=est[i]; if(!e) return;
+  const seg=+sel.value||0, rodava=ALVOS[k]!=null, esperava=ESPERA===k;
+  gravaTempoDesc(e.nome, s, seg);
+  if(rodava) play(k);
+  if(seg && (rodava || esperava)) play(k);
+  sel.blur();
+  pintaDescansos();
+});
+
+/* ao encerrar: a duração fica guardada no treino (para a imagem pelo histórico) e, se algum exercício
+   entrou, saiu ou foi trocado, aparece a opção de considerar este o novo treino da letra */
+function propostaTreino(){
+  const L=fichaAtual, f=FICHAS[L];
+  if(!f || editandoSessao || ehAvulso() || !est || !est.length) return null;
+  const fica=est.filter(e=>!e.pulado && !(e.simples && e.series[0]==="NRE") && !(removivel(e) && !e.series.some(x=>x!=null)))
+    .map(e=>({nome:e.nome, orig:e.orig||null, simples:!!e.simples, ns:e.series.length}));
+  if(!fica.length) return null;
+  const antes=(f.ex||[]).map(x=>canon(x.n)), depois=fica.map(x=>canon(x.nome));
+  const entrou=fica.filter(x=>!antes.includes(canon(x.nome))).map(x=>x.nome);
+  const saiu=(f.ex||[]).filter(x=>!depois.includes(canon(x.n))).map(x=>x.n);
+  if(!entrou.length && !saiu.length) return null;
+  return {L, fica, entrou, saiu};
+}
+/* exercício da nova versão: o que já estava na ficha mantém alternativas e ajustes; o que entrou no lugar
+   de outro herda os ajustes dele, e o de antes vira alternativa para trocar de volta */
+function itemFicha(x, exAntes){
+  const velho=exAntes.find(v=>canon(v.n)===canon(x.nome));
+  let it;
+  if(velho) it=JSON.parse(JSON.stringify(velho));
+  else {
+    const hist=historicoEx(x.nome), u=hist[hist.length-1];
+    it={n:x.nome, a:u? u.series.slice() : [], h:hist.map(h=>h.ultima.carga), alt:[]};
+    const orig=x.orig && exAntes.find(v=>canon(v.n)===canon(x.orig));
+    if(orig){
+      ["rep","desc","drop"].forEach(c=>{ if(orig[c]!==undefined) it[c]=orig[c]; });
+      it.alt=[orig.n, ...(orig.alt||[])].filter((n,k,l)=>canon(n)!==canon(x.nome) && l.findIndex(m=>canon(m)===canon(n))===k);
+    }
+  }
+  it.n=x.nome;
+  if(x.simples) it.simples=true; else it.ns=x.ns;
+  return it;
+}
+/* a ficha inteira, como estava, vai para Minhas fichas; a sequência (A, B, C…) não recomeça */
+function guardaVersaoFicha(L){
+  const fichas=JSON.parse(JSON.stringify(FICHAS));
+  const assin=JSON.stringify(Object.entries(fichas).map(([k,f])=>[k,(f.ex||[]).map(e=>e.n)]));
+  const antes=FICHAS_ANTIGAS.filter(a=>a.mudanca && a.inicioFicha===FICHA_INICIO);
+  const usadas=sessoesTreino().filter(([iso,d])=>(!FICHA_INICIO || iso>=FICHA_INICIO) && fichas[d.treino.ficha]);
+  const de=antes.length? antes[antes.length-1].ate : (FICHA_INICIO || (usadas[0] && usadas[0][0]) || dataSel);
+  const reg={nome:"Ficha "+Object.keys(fichas).join("")+" · antes do novo Treino "+L, de, ate:dataSel, assin, fichas,
+    mudanca:true, inicioFicha:FICHA_INICIO};
+  FICHAS_ANTIGAS.push(reg);
+  return reg;
+}
+function aplicaNovoTreino(p){
+  const f=FICHAS[p.L]; if(!f) return;
+  const exAntes=JSON.parse(JSON.stringify(f.ex||[]));
+  const reg=guardaVersaoFicha(p.L);
+  f.ex=p.fica.map(x=>itemFicha(x, exAntes));
+  salvar(); desenhaCards(); pintaHome();
+  const bl=document.querySelector("#rtCorpo .rs-novo");
+  if(bl){ bl.innerHTML=""; const ok=document.createElement("div"); ok.className="rs-novo-ok";
+    ok.textContent="Este passou a ser o Treino "+p.L+"."; bl.appendChild(ok); }
+  toast("Treino "+p.L+" atualizado. A versão anterior ficou em Minhas fichas.", ()=>{
+    if(FICHAS[p.L]) FICHAS[p.L].ex=exAntes;
+    const k=FICHAS_ANTIGAS.indexOf(reg); if(k>=0) FICHAS_ANTIGAS.splice(k,1);
+    salvar(); desenhaCards(); pintaHome();
+    pintaNovoTreino(p);
+  });
+}
+function pintaNovoTreino(p){
+  const acao=document.querySelector("#rtCorpo .rs-acao"); if(!acao) return;
+  const velho=acao.querySelector(".rs-novo"); if(velho) velho.remove();
+  const bl=document.createElement("div"); bl.className="rs-novo";
+  const bt=document.createElement("button"); bt.className="novo-t"; bt.type="button";
+  bt.textContent="Considerar este o novo Treino "+p.L;
+  const det=document.createElement("div"); det.className="rs-novo-det";
+  det.textContent=[p.entrou.length? "Entra: "+p.entrou.join(", ") : "", p.saiu.length? "Sai: "+p.saiu.join(", ") : ""]
+    .filter(Boolean).join(" · ")+".";
+  bt.onclick=()=>aplicaNovoTreino(p);
+  bl.appendChild(bt); bl.appendChild(det);
+  acao.insertBefore(bl, acao.firstChild);
+}
+const mostraResumoNT=mostraResumo;
+mostraResumo = function(){
+  const p=propostaTreino();                         // o treino do jeito que terminou, antes de qualquer limpeza
+  zeraCronometros();
+  mostraResumoNT();
+  const t=dia && dia.treino;
+  if(t && typeof t==="object" && RESUMO && RESUMO.dur>0){ t.dur=RESUMO.dur; salvar(); }
+  if(p) pintaNovoTreino(p);
+};
+
+/* imagem do treino pelo histórico: o mesmo story do fim do treino, com recordes e comparações daquela data.
+   Treinos de antes de a duração ser guardada saem sem os minutos. */
+function grupoNaData(L, iso){
+  if(!FICHA_INICIO || iso>=FICHA_INICIO) return (FICHAS[L]||{}).grupo || "";
+  const a=FICHAS_ANTIGAS.filter(x=>x.fichas && x.fichas[L] && x.de<=iso && iso<=x.ate).pop();
+  return a? (a.fichas[L].grupo||"") : "";
+}
+function temImagem(t){
+  if(!t || t==="descanso") return false;
+  if(t.ficha==="Cardio") return !!t.cardio;
+  return (t.detalhe||[]).some(e=>(e.series||[]).some(serieComNumero));
+}
+async function imagemDoHistorico(iso){
+  const t=DIAS[iso] && DIAS[iso].treino; if(!temImagem(t)) return;
+  RESUMO=montaResumo(iso, t, t.dur||0);
+  RESUMO.grupo=grupoNaData(t.ficha, iso);
+  instaFoto=null;
+  await abreInsta();
+}
+const pintaHistImg=pintaHistorico;
+pintaHistorico = function(){
+  pintaHistImg();
+  const ses=sessoes();
+  document.querySelectorAll("#htLista .item").forEach((b,idx)=>{
+    const par=ses[idx]; if(!par || b.querySelector(".foto-h") || !temImagem(par[1].treino)) return;
+    const bt=document.createElement("button");
+    bt.className="lixo foto-h"; bt.type="button"; bt.setAttribute("aria-label","Imagem para o Instagram");
+    bt.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '+
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/>'+
+      '<circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg>';
+    bt.onclick=ev=>{ ev.stopPropagation(); imagemDoHistorico(par[0]); };
+    b.insertBefore(bt, b.querySelector(".lixo"));
+  });
+};
 
 /* ================= carregamento protegido =================
    enquanto os dados salvos são lidos (ao abrir o app ou ao restaurar um backup), nada é gravado; se a leitura
