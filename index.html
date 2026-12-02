@@ -846,9 +846,9 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
 .lado{display:flex;align-items:center;gap:7px;padding:4px 0}
 .lado .lb{width:17px;flex:none;font-size:11px;color:var(--fraco);text-align:center}
 .lado .cx{flex:1}
-.igual{flex:none;width:30px;height:30px;border-radius:7px;border:1px solid var(--linha2);
+button.igual{flex:none;width:30px;height:30px;border-radius:7px;border:1px solid var(--linha2);
   background:none;color:var(--fraco);font-size:12px;padding:0}
-.igual:active{border-color:var(--brasa);color:var(--brasa)}
+button.igual:active{border-color:var(--brasa);color:var(--brasa)}
 .serie-uni{padding:4px 0 2px}
 .serie-uni .cab-s{display:flex;align-items:center;gap:11px}
 .serie-uni .cab-s .s{width:17px}
@@ -1073,6 +1073,19 @@ small.bom{color:var(--verde)} small.ruim{color:var(--vermelho)} small.zero{color
 /* imagem do treino pelo histórico */
 .item .foto-h{display:flex;align-items:center;justify-content:center}
 .item .foto-h:active{border-color:var(--brasa);color:var(--brasa)}
+/* subir a carga na próxima vez: o +kg no exercício (na linha das setas) e no resumo do treino */
+.subir{flex:none;height:30px;min-width:46px;padding:0 10px;border-radius:8px;border:1px solid var(--linha2);background:none;
+  color:var(--fraco);font-size:12.5px;font-weight:700;letter-spacing:.02em;line-height:1}
+.subir.s-prox{border-color:#4A3A18;background:#2A2110;color:var(--brasa)}
+.subir.s-agora{border-color:transparent;background:var(--brasa);color:#1A1200}
+.subir.s-subiu{border-color:transparent;background:#0F1C14;color:var(--verde)}
+.subir-txt{flex:1;min-width:0;font-size:12px;color:#C79A3E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-variant-numeric:tabular-nums}
+.subir-txt.s-agora{color:var(--brasa);font-weight:600}
+.subir-txt.s-subiu{color:var(--verde);font-weight:600}
+.rs-l2{display:flex;align-items:center;gap:10px;margin-top:4px}
+.rs-l2 .rv{flex:1;min-width:0;margin-top:0}
+.rs-l2 .subir{height:28px;min-width:44px}
 
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -10268,6 +10281,128 @@ pintaHistorico = function(){
     b.insertBefore(bt, b.querySelector(".lixo"));
   });
 };
+
+/* ================= subir a carga na próxima vez =================
+   o +kg de cada exercício: tocar liga. Da próxima vez que o exercício aparecer, ele avisa (laranja, com a carga a
+   passar) até a última série sair mais pesada que a última série da vez anterior; aí desliga sozinho e pode ser
+   ligado de novo. Tocar nele ligado desliga. */
+let SUBIR_CARGA={};                                // exercício -> data (iso) em que foi ligado
+const estadoSC=estadoAtual;
+estadoAtual=function(){ return {...estadoSC(), subirCarga:SUBIR_CARGA}; };
+const restaurarSC=restaurarEstado;
+restaurarEstado=async function(){
+  await restaurarSC();
+  try{ const e=await BD.get("estado"); if(e) SUBIR_CARGA=(e.subirCarga && typeof e.subirCarga==="object")? e.subirCarga : {}; }catch(x){}
+};
+function kgUltimaSerie(series){                     // carga da última série feita (1º estágio; no unilateral, o lado mais pesado)
+  const f=(series||[]).filter(serieComNumero); if(!f.length) return 0;
+  let kg=0;
+  String(f[f.length-1]).split("|").forEach(l=>{ const a=analisaSerie(l.trim()); if(a && a.carga>kg) kg=a.carga; });
+  return kg;
+}
+const subirAplica = e => !!e && !e.simples && !ehAbdominal(e.nome);
+/* ligar vale para os treinos depois de hoje (ou depois do dia do treino, se for mais à frente) */
+function ligaSubir(nome, iso){ SUBIR_CARGA[canon(nome)] = iso && iso>HOJE_ISO? iso : HOJE_ISO; }
+/* um treino salvo depois de ligar, com a última série mais pesada que a da vez anterior, desliga o aviso */
+function limpaSubir(){
+  let mudou=false;
+  Object.keys(SUBIR_CARGA).forEach(c=>{
+    const ini=SUBIR_CARGA[c], ses=sessoesDoExercicio(c);
+    for(let k=0;k<ses.length;k++){
+      if(!ses[k].iso || ses[k].iso<=ini) continue;
+      const kg=kgUltimaSerie(ses[k].series), ref=k? kgUltimaSerie(ses[k-1].series) : 0;
+      if(kg>0 && kg>ref){ delete SUBIR_CARGA[c]; mudou=true; break; }
+    }
+  });
+  if(mudou) salvar();
+  return mudou;
+}
+/* off: desligado · prox: ligado hoje, avisa na próxima vez · agora: avisando · subiu: a última série de hoje já passou */
+function estadoSubir(e){
+  if(!subirAplica(e)) return null;
+  const ini=SUBIR_CARGA[canon(e.nome)]; if(!ini) return {fase:"off"};
+  const D=dataDoTreino();
+  if(ini>=D) return {fase:"prox"};
+  const ant=registroAnterior(e.nome, D), ref=ant? kgUltimaSerie(ant.series) : 0, kg=kgUltimaSerie(e.series);
+  return kg>0 && kg>ref? {fase:"subiu", ref, kg} : {fase:"agora", ref};
+}
+function pintaSubir(){
+  if(!est) return;
+  document.querySelectorAll("#lista button[data-sc]").forEach(bt=>{
+    const e=est[+bt.dataset.sc], st=estadoSubir(e), tx=bt.nextElementSibling; if(!st) return;
+    ["prox","agora","subiu"].forEach(f=>{ bt.classList.toggle("s-"+f, st.fase===f); if(tx) tx.classList.toggle("s-"+f, st.fase===f); });
+    bt.setAttribute("aria-pressed", st.fase==="off"? "false" : "true");
+    if(tx) tx.textContent= st.fase==="prox"? "na próxima vez"
+      : st.fase==="agora"? (st.ref>0? "subir de "+fmtKg(st.ref)+" kg" : "subir a carga")
+      : st.fase==="subiu"? "subiu para "+fmtKg(st.kg)+" kg" : "";
+  });
+}
+/* o +kg fica na linha das setas, logo acima das séries */
+const desenhaSub=desenha;
+desenha = function(){
+  desenhaSub();
+  if(!est) return;
+  limpaSubir();
+  const blocos=document.querySelectorAll("#lista .ex");
+  est.forEach((e,i)=>{
+    const b=blocos[i]; if(!b || !subirAplica(e) || b.querySelector("[data-sc]")) return;
+    const cr=b.querySelector(".crono"); if(!cr) return;
+    cr.insertAdjacentHTML("afterbegin",'<button class="subir" type="button" data-sc="'+i+'" aria-pressed="false" '+
+      'aria-label="Subir a carga na próxima vez">+kg</button><span class="subir-txt"></span>');
+  });
+  pintaSubir();
+};
+const sincronizaSub=sincronizaKR;
+sincronizaKR = function(){ sincronizaSub(); pintaSubir(); };
+$("lista").addEventListener("click", ev=>{
+  const bt=ev.target.closest("button[data-sc]"); if(!bt) return;
+  const e=est && est[+bt.dataset.sc], st=estadoSubir(e); if(!st) return;
+  const c=canon(e.nome), antes=SUBIR_CARGA[c];
+  const volta=()=>{ if(antes) SUBIR_CARGA[c]=antes; else delete SUBIR_CARGA[c]; salvar(); pintaSubir(); };
+  if(st.fase==="off" || st.fase==="subiu"){ ligaSubir(e.nome, dataDoTreino()); toast("Na próxima vez, o +kg avisa para subir a carga.", volta); }
+  else { delete SUBIR_CARGA[c]; toast("+kg desligado.", volta); }
+  salvar(); pintaSubir();
+});
+/* no resumo do treino: o +kg ao lado das séries de cada exercício com carga; verde = subiu hoje e desligou */
+let SUBIU_HOJE=new Set();
+function pintaSubirResumo(){
+  const r=RESUMO, t=dia && dia.treino; if(!r || !t || typeof t!=="object") return;
+  const blocos=document.querySelectorAll("#rtCorpo .rs-ex");
+  r.itens.forEach((it,k)=>{
+    const b=blocos[k], det=(t.detalhe||[])[k];
+    if(!b || !it.feito || !det || ehAbdominal(it.nome) || !(kgUltimaSerie(det.series)>0)) return;
+    let bt=b.querySelector("button[data-scr]");
+    if(!bt){
+      const rv=b.querySelector(".rv"); if(!rv) return;
+      const l2=document.createElement("div"); l2.className="rs-l2";
+      rv.replaceWith(l2); l2.appendChild(rv);
+      l2.insertAdjacentHTML("beforeend",'<button class="subir" type="button" data-scr="'+k+'" '+
+        'aria-label="Subir a carga na próxima vez">+kg</button>');
+      bt=l2.lastElementChild;
+    }
+    const c=canon(it.nome), on=!!SUBIR_CARGA[c];
+    bt.classList.toggle("s-prox", on);
+    bt.classList.toggle("s-subiu", !on && SUBIU_HOJE.has(c));
+    bt.setAttribute("aria-pressed", on? "true" : "false");
+  });
+}
+const mostraResumoSC=mostraResumo;
+mostraResumo = function(){
+  const antes=Object.keys(SUBIR_CARGA);
+  mostraResumoSC();
+  limpaSubir();                                     // o treino que acabou de ser salvo pode ter subido a carga
+  SUBIU_HOJE=new Set(antes.filter(c=>!SUBIR_CARGA[c]));
+  pintaSubirResumo();
+};
+$("rtCorpo").addEventListener("click", ev=>{
+  const bt=ev.target.closest("button[data-scr]"); if(!bt || !RESUMO) return;
+  const it=RESUMO.itens[+bt.dataset.scr]; if(!it) return;
+  const c=canon(it.nome), antes=SUBIR_CARGA[c];
+  const volta=()=>{ if(antes) SUBIR_CARGA[c]=antes; else delete SUBIR_CARGA[c]; salvar(); pintaSubirResumo(); };
+  if(antes){ delete SUBIR_CARGA[c]; toast("+kg desligado.", volta); }
+  else { ligaSubir(it.nome, RESUMO.iso); toast("Na próxima vez, o +kg avisa para subir a carga.", volta); }
+  salvar(); pintaSubirResumo();
+});
 
 /* ================= carregamento protegido =================
    enquanto os dados salvos são lidos (ao abrir o app ou ao restaurar um backup), nada é gravado; se a leitura
